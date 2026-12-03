@@ -10,12 +10,15 @@ keyword on the next start. When Google answers with its unusual-traffic page or 
 waits and retries a bounded number of times (through the next proxy when there is one), then the job
 stops with a clear Error. A watchdog stops Chrome when a job overruns its max_time, so no job can
 stick on "working". Standard library only.
+
+Modificado em 2026-12-03 para o google-maps-leads-br (Liga da I.A): jobs com radar (WhatsApp, chat,
+agendamento e CNPJ do site), consulta de CNPJ na BrasilAPI e Leads CSV com telefone, radar e score_ia.
 """
 import concurrent.futures, csv, html, http.client, io, ipaddress, json, math, os, re, socket
 import shutil, sqlite3, tempfile, threading, time, urllib.parse, urllib.request, uuid
 from datetime import datetime, timezone
 
-import browser, details, maps
+import brasil, browser, details, maps
 from cdp import CDPError, Page
 
 csv.field_size_limit(2 ** 31 - 1)  # a long cell (a description, a 1.x file) can pass csv's 128 KB default
@@ -31,6 +34,7 @@ COLUMNS = ["input_id", "link", "title", "category", "address", "open_hours", "po
 EXTRA = ["categories"]
 SOCIALS = ["instagram", "facebook", "linkedin", "tiktok", "youtube", "x"]  # the names scripts/scrape.py --socials uses
 LEAD = ["title", "phone", "emails", "website", "category", "address", "review_rating", "review_count"]  # scrape.py's too
+LEAD_BR = LEAD[:2] + brasil.PHONE_FIELDS + LEAD[2:]  # a lista de leads do painel: tipo de telefone e WhatsApp depois do telefone
 RENAME = {"open_state": "status", "description": "descriptions"}  # details.FIELDS name -> CSV column
 
 # Seconds past max_time before the watchdog kills Chrome. maps.collect's page load and first waits
@@ -136,6 +140,7 @@ def validate(body):
             "fast_mode": _bool(body, "fast_mode"), "email": _bool(body, "email"),
             "verify_emails": _bool(body, "verify_emails"), "socials": _bool(body, "socials"),
             "browser_sites": _bool(body, "browser_sites"),
+            "radar": _bool(body, "radar"), "cnpj": _bool(body, "cnpj"),
             "reviews_max": _int(body, "reviews_max", 0, 0, REVIEWS_MAX, "reviews_max"),
             "proxies": _proxies(body.get("proxies"))}
     if data["browser_sites"]:
@@ -206,7 +211,10 @@ def locale(d):
 # ── Rows ──
 def fields(d):
     """A job's CSV columns: the old engine's 36, ours, then those its website pass fills."""
-    return COLUMNS + EXTRA + (SOCIALS if d.get("socials") else []) + (["email_host"] if d.get("verify_emails") else []) + (["website_fetch_status"] if d.get("browser_sites") else [])
+    return (COLUMNS + EXTRA + (SOCIALS if d.get("socials") else []) + (["email_host"] if d.get("verify_emails") else [])
+            + (["website_fetch_status"] if d.get("browser_sites") else [])
+            + (brasil.RADAR_FIELDS if d.get("radar") else ["cnpj"] if d.get("cnpj") else [])
+            + (brasil.CNPJ_FIELDS if d.get("cnpj") else []))
 
 
 def to_row(place, keyword):
@@ -257,11 +265,26 @@ def leads_csv(data):
     """A stored CSV as the lead list scripts/scrape.py writes: the 8 lead fields, then the social and
     email_host columns the job filled, junk emails dropped (also from jobs scraped before a rule was
     added), formulas quoted. A job's rows are already one per place."""
+    rows, cols = lead_rows(data)
+    return to_csv([{c: csv_safe(r.get(c)) for c in cols} for r in rows], cols)
+
+
+def lead_rows(data):
+    """(linhas, colunas) da lista de leads: os 8 campos com telefone_tipo e whatsapp depois do telefone,
+    as redes e o email_host que o job preencheu, as colunas do radar e da BrasilAPI e, quando o job
+    rodou o radar, reclamacoes_atendimento, score_ia e motivo, com as linhas do maior score para o menor."""
     rows = list(csv.DictReader(io.StringIO(data.decode("utf-8", "replace"), newline="")))
-    cols = LEAD + [c for c in SOCIALS + ["email_host"] if rows and c in rows[0]]
+    have = rows[0] if rows else {}
+    radar = "atendimento_site" in have
+    cols = LEAD_BR + [c for c in SOCIALS + ["email_host"] + brasil.RADAR_FIELDS + brasil.CNPJ_FIELDS if c in have]
+    if radar:
+        cols += brasil.SCORE_FIELDS
     for r in rows:
         r["emails"] = ", ".join(e for e in (r.get("emails") or "").split(", ") if real_email(e))
-    return to_csv([{c: csv_safe(r.get(c)) for c in cols} for r in rows], cols)
+        brasil.enrich(r, radar)
+    if radar:
+        rows.sort(key=lambda r: r["score_ia"], reverse=True)
+    return rows, cols
 
 
 def to_csv(rows, cols=None, header=True):
@@ -772,10 +795,14 @@ class Worker(threading.Thread):
             if self._browser:
                 self._browser.close()
                 self._browser = None
-        if stage == "websites" and (d["email"] or d.get("socials")) and rows and not stop.is_set():
+        if stage == "websites" and (d["email"] or d.get("socials") or d.get("radar") or d.get("cnpj")) and rows                 and not stop.is_set():
             n, unchecked = add_site_data(rows, max(deadline - time.monotonic(), EMAIL_MIN_SECONDS), email=d["email"],
                                          socials=d.get("socials"), verify=d.get("verify_emails"), stop=stop.is_set,
-                                         browser_sites=d.get("browser_sites", False))
+                                         browser_sites=d.get("browser_sites", False), radar=d.get("radar"),
+                                         cnpj=d.get("cnpj"))
+            if d.get("cnpj") and not stop.is_set():
+                found = add_cnpj_data(rows, stop=stop.is_set)
+                self.log(f"job {jid}: BrasilAPI para {found} CNPJ(s)")
             self.log(f"job {jid}: website data for {n}/{sum(1 for r in rows if r['website'])} websites")
             if unchecked and not stop.is_set():
                 notes.append(f"{unchecked} website(s) not checked: ran out of time")
@@ -1181,7 +1208,21 @@ def find_emails(text, site=""):
     return sorted(found, key=lambda e: not own(e))[:3]
 
 
-def add_site_data(rows, seconds, email=True, socials=False, verify=False, get=None, stop=lambda: False, browser_sites=False):
+def add_cnpj_data(rows, stop=lambda: False, lookup=None, workers=3):
+    """Razão social, porte, abertura, CNAE e situação na BrasilAPI para as linhas com CNPJ. Poucas
+    consultas ao mesmo tempo: a API é pública e gratuita. Devolve quantas consultas voltaram com dados."""
+    lookup = lookup or brasil.lookup_cnpj
+    todo = [r for r in rows if r.get("cnpj")]
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        futs = {pool.submit(lambda r: None if stop() else lookup(r["cnpj"]), r): r for r in todo}
+        for f in concurrent.futures.as_completed(futs):
+            if not f.exception() and f.result():
+                futs[f].update(f.result())
+    return sum(1 for r in todo if r.get("razao_social"))
+
+
+def add_site_data(rows, seconds, email=True, socials=False, verify=False, get=None, stop=lambda: False, browser_sites=False,
+                  radar=False, cnpj=False):
     """HTTP lookups first; optional browser retries use separate workers and the remaining budget."""
     get = get or fetch
     end = time.monotonic() + seconds
@@ -1204,6 +1245,10 @@ def add_site_data(rows, seconds, email=True, socials=False, verify=False, get=No
             out["emails"] = ", ".join(found)
         if socials:
             out.update(find_socials(page))
+        if radar:
+            out.update(brasil.radar_site(page))
+        elif cnpj:
+            out["cnpj"] = brasil.find_cnpj(page)
         return out
 
     def http_work(r):

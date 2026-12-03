@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for scripts/scrape.py (standard library only, no network).
 Run: python3 scripts/test_scrape.py"""
-import csv, importlib.util, io, json, os, pathlib, socket, sys, tempfile, threading, time, unittest
+import argparse, csv, importlib.util, io, json, os, pathlib, socket, sys, tempfile, threading, time, unittest
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
@@ -768,8 +768,59 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("dropped 1 rows outside the city box", text)
         with open(out, newline="", encoding="utf-8-sig") as f:  # the kit writes a BOM for Excel
             rows = list(csv.reader(f))
-        self.assertEqual(rows[0], scrape.LEAD + scrape.SOCIAL_FIELDS)  # socials are on by default
+        self.assertEqual(rows[0], scrape.LEAD_BR + scrape.SOCIAL_FIELDS)  # socials are on by default
         self.assertEqual([r[0] for r in rows[1:]], ["Biz A", "Biz B", "Biz C", "Biz D", "Biz E"])
+
+    def run_radar(self, extra):
+        """Um job (job-1: Biz A, B e C) com radar ou CNPJ, sites e BrasilAPI de mentira."""
+        MockEngine.created, MockEngine.polls = 0, {}
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), MockEngine)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        out = os.path.join(tempfile.mkdtemp(), "leads.csv")
+        pages = {"http://a.biz": '<script src="//code.jivosite.com/widget/x"></script><footer>CNPJ 11.222.333/0001-81</footer>',
+                 "http://b.biz": '<a href="https://wa.me/5511987654321">Fale conosco</a> CNPJ: 00.000.000/0001-91'}
+        receita = {"11.222.333/0001-81": {"razao_social": "A LTDA", "porte": "ME", "abertura": "2015-03-10",
+                                          "cnae": "", "situacao": "ATIVA"},
+                   "00.000.000/0001-91": {"razao_social": "B SA", "porte": "DEMAIS", "abertura": "1966-08-01",
+                                          "cnae": "", "situacao": "ATIVA"}}
+        argv = ["scrape.py", "dentistas em Campinas", "--city", "Campinas, SP", "--no-email", "--no-socials",
+                "--out", out] + extra
+        log, bodies = io.StringIO(), []
+        orig = MockEngine.do_POST
+        def do_POST(handler):
+            body = handler.rfile.read(int(handler.headers.get("Content-Length", 0)))
+            bodies.append(json.loads(body))
+            handler.rfile = io.BytesIO(body)
+            orig(handler)
+        try:
+            with mock.patch.object(scrape, "BASE", f"http://127.0.0.1:{srv.server_port}"),                  mock.patch.object(scrape, "geocode", return_value=("-22.9", "-47.06")),                  mock.patch.object(scrape, "_fetch_cached", side_effect=lambda u: pages.get(u, "")),                  mock.patch.object(scrape.brasil, "lookup_cnpj", side_effect=lambda c: dict(receita[c])),                  mock.patch.object(MockEngine, "do_POST", do_POST),                  mock.patch.object(scrape.time, "sleep"),                  mock.patch.object(sys, "argv", argv), redirect_stdout(log):
+                scrape.main()
+        finally:
+            srv.shutdown(); srv.server_close()
+        with open(out, newline="", encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f)), log.getvalue(), bodies
+
+    def test_radar_e_cnpj(self):
+        rows, text, bodies = self.run_radar(["--radar", "--cnpj"])
+        self.assertEqual((bodies[0]["lang"], bodies[0]["country"]), ("pt", "br"))  # padrão Brasil
+        br = scrape.brasil
+        self.assertEqual(list(rows[0]), scrape.LEAD_BR + br.RADAR_FIELDS + br.SCORE_FIELDS + br.CNPJ_FIELDS)
+        self.assertEqual([(r["title"], r["score_ia"]) for r in rows], [("Biz B", "45"), ("Biz A", "10"), ("Biz C", "0")])
+        b, a, c = rows
+        self.assertEqual((b["whatsapp_site"], b["atendimento_site"], b["porte"]), ("https://wa.me/5511987654321", "nenhum", "DEMAIS"))
+        self.assertEqual(b["motivo"], "sem chat no site · sem agendamento online · WhatsApp no site")
+        self.assertEqual((a["atendimento_site"], a["cnpj"], a["razao_social"]), ("JivoChat", "11.222.333/0001-81", "A LTDA"))
+        self.assertEqual(a["motivo"], "sem agendamento online · já usa JivoChat")
+        self.assertEqual((c["atendimento_site"], c["cnpj"], c["telefone_tipo"]), ("", "", "internacional"))
+        self.assertIn("dados da Receita para 2/2 CNPJ(s)", text)
+
+    def test_filtros_do_radar(self):
+        rows, text, _ = self.run_radar(["--porte", "me", "--ativa"])  # --porte liga o --cnpj
+        self.assertEqual([r["title"] for r in rows], ["Biz A"])
+        self.assertNotIn("score_ia", rows[0])  # sem --radar, sem score
+        rows, text, _ = self.run_radar(["--sem-chat", "--com-whatsapp"])  # --sem-chat liga o --radar
+        self.assertEqual([r["title"] for r in rows], ["Biz B"])
+        self.assertIn("mantiveram 1 de 3 linhas", text)
 
     def test_deep_scan_splits_a_saturated_tile(self):
         # --deep-scan: a 2x2 grid whose first tile comes back "full" gets 4 sub-tiles appended, one
@@ -905,6 +956,17 @@ class Filters(unittest.TestCase):
         nw = mock.Mock(min_rating=None, min_reviews=None, no_website=True, has_phone=False)
         self.assertTrue(scrape.keep_row({"website": ""}, nw))
         self.assertFalse(scrape.keep_row({"website": "http://x.com"}, nw))
+
+    def test_filtros_br(self):
+        # google-maps-leads-br: nota e avaliações máximas, só celular; quem chama sem os filtros novos (leads.py) não quebra
+        a = mock.Mock(min_rating=None, min_reviews=None, no_website=False, has_phone=False,
+                      max_rating=4.2, max_reviews=100, so_celular=True)
+        self.assertTrue(scrape.keep_row({"review_rating": "3.9", "review_count": "80", "phone": "(11) 98765-4321"}, a))
+        self.assertFalse(scrape.keep_row({"review_rating": "4.5", "review_count": "80", "phone": "(11) 98765-4321"}, a))
+        self.assertFalse(scrape.keep_row({"review_rating": "3.9", "review_count": "101", "phone": "(11) 98765-4321"}, a))
+        self.assertFalse(scrape.keep_row({"review_rating": "3.9", "review_count": "80", "phone": "(11) 3456-7890"}, a))
+        old = argparse.Namespace(min_rating=None, min_reviews=None, no_website=False, has_phone=False)
+        self.assertTrue(scrape.keep_row({"review_rating": "4.9", "phone": "(11) 3456-7890"}, old))
 
     def test_chain_branches_are_not_merged(self):
         # Two branches of a chain share the website (and sometimes the phone): distinct place_ids

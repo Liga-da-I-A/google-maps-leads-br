@@ -1,5 +1,8 @@
 # Google Maps Scraper Kit
 
+> **google-maps-leads-br** · Adaptação da [Liga da I.A](https://ligadaia.com) para o Brasil: telefone e WhatsApp, CNPJ via BrasilAPI, radar de I.A. com `score_ia` e painel em português com visualizador de leads. **Leia o [LIGA.md](LIGA.md) primeiro.** O texto abaixo é o README do kit original, de Mahan (AGPL-3.0); na nossa versão o padrão é `--lang pt --country br`.
+
+
 <p align="center">
   <img src="assets/banner.svg" alt="Google Maps Scraper Kit: free local Google Maps scraper for lead generation, driven by Claude Code" width="100%">
 </p>

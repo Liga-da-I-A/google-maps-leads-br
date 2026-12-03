@@ -21,6 +21,15 @@ Check homepages only for emails, not contact and about pages:
 Up to 5 reviews per place and its star histogram (one more page load per place):
     python3 scripts/scrape.py "dentists in Austin TX" --city "Austin, TX" --reviews 3
 
+google-maps-leads-br (Liga da I.A), modificado em 2026-12-03: padrão em português e Brasil (--lang pt,
+--country br), colunas telefone_tipo e whatsapp, e as opções novas:
+    python3 scripts/scrape.py "clínicas odontológicas em Campinas" --city "Campinas, SP" --radar
+    python3 scripts/scrape.py "academias em Curitiba" --city "Curitiba, PR" --radar --cnpj --porte ME,EPP --ativa
+    python3 scripts/scrape.py "imobiliárias em Recife" --city "Recife, PE" --radar --reviews 5 --score-min 60
+--radar     lê o site e traz whatsapp_site, atendimento_site, agendamento_online, cnpj, score_ia e motivo
+--cnpj      CNPJ do site e dados públicos na BrasilAPI (razão social, porte, abertura, CNAE, situação)
+Filtros: --so-celular, --com-whatsapp, --sem-chat, --score-min, --max-rating, --max-reviews, --porte, --ativa.
+
 Notes:
 - Required by the API: keywords, lat/lon (strings), max_time (SECONDS). This script fills them in.
 - Geocoding uses OpenStreetMap Nominatim (free, no key). It allows ~1 request/sec and requires a
@@ -31,6 +40,9 @@ import html as _html, http.client, urllib.request, urllib.parse, urllib.error
 
 csv.field_size_limit(2 ** 31 - 1)  # a long cell (a description) can pass csv's 128 KB default
 from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine"))
+import brasil  # noqa: E402  a camada brasileira, a mesma que o motor usa (engine/brasil.py)
 
 # The status lines below use ▶ ✓ ℹ •, and every file this script writes can hold accented business
 # names. Windows picks cp1252 for both, so without this the first print raises UnicodeEncodeError
@@ -82,6 +94,7 @@ KEY = os.environ.get("SCRAPER_API_KEY", "")
 # The 8 lead fields: what you use to contact and qualify a lead.
 # Everything else (geo coordinates, IDs, hours, images, review blobs) is dropped by default.
 LEAD = ["title", "phone", "emails", "website", "category", "address", "review_rating", "review_count"]
+LEAD_BR = LEAD[:2] + brasil.PHONE_FIELDS + LEAD[2:]  # google-maps-leads-br: tipo de telefone e WhatsApp depois do telefone
 UA = "google-maps-scraper-kit/2.0 (https://github.com/Mahanaicoach/google-maps-scraper-kit)"
 # Business websites fetched at once by the email crawl, --socials and --tech. They are many
 # different small sites, not Google, so this does not raise the rate-limit risk.
@@ -1087,7 +1100,15 @@ def keep_row(r, a):
     return not ((a.min_rating and _num(r.get("review_rating")) < a.min_rating)
                 or (a.min_reviews and _num(r.get("review_count"), int) < a.min_reviews)
                 or (a.no_website and r.get("website"))
-                or (a.has_phone and not r.get("phone")))
+                or (a.has_phone and not r.get("phone"))
+                or (_is_num(max_rating := getattr(a, "max_rating", None)) and _num(r.get("review_rating")) > max_rating)
+                or (_is_num(max_reviews := getattr(a, "max_reviews", None)) and _num(r.get("review_count"), int) > max_reviews)
+                or (getattr(a, "so_celular", False) is True and brasil.phone_br(r.get("phone"))[1] != "celular"))
+
+
+def _is_num(v):
+    """Um filtro opcional que veio como número (leads.py e os testes passam objetos sem os filtros novos)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def scrape_place(a, body, city, keywords):
@@ -1186,14 +1207,13 @@ def main():
     # the category names it returns (and nudges which listings come back). It has to match the
     # market you are scraping: "en" on a Brazilian city labels every row "Bakery" instead of
     # "Padaria". The engine validates it as exactly 2 characters.
-    ap.add_argument("--lang", default="en", metavar="XX",
+    ap.add_argument("--lang", default="pt", metavar="XX",
                     help="interface language the engine asks Google for, 2 letters "
-                         "(default: en; use the local language, e.g. pt, es, de)")
+                         "(default: pt; use the local language, e.g. en, es, de)")
     # Emails are ON by default (they're the most valuable lead field): the script crawls each
     # business website after the Maps job. --no-email skips the crawl.
-    ap.add_argument("--country", metavar="XX",
-                    help="country Google ranks and formats results for, 2 letters (default: the country "
-                         "of your IP address; e.g. us, de, br)")
+    ap.add_argument("--country", metavar="XX", default="br",
+                    help="country Google ranks and formats results for, 2 letters (default: br; e.g. pt, us)")
     ap.add_argument("--no-email", dest="email", action="store_false", default=True,
                     help="skip the website crawl for emails (emails are on by default)")
     ap.add_argument("--no-deep-emails", dest="deep_emails", action="store_false",
@@ -1243,7 +1263,29 @@ def main():
     f.add_argument("--exclude", action="append", metavar="FILE",
                    help="drop places already in this earlier results file (.csv or .json); repeatable")
     f.add_argument("--limit", type=int, metavar="N", help="stop at N rows after filtering")
+    f.add_argument("--max-rating", type=float, metavar="X", help="só notas até X (quem tem reputação para melhorar)")
+    f.add_argument("--max-reviews", type=int, metavar="N", help="só negócios com até N avaliações")
+    f.add_argument("--so-celular", action="store_true", help="só quem tem celular no Google Maps")
+    br = ap.add_argument_group("Brasil e radar de I.A. (google-maps-leads-br)")
+    br.add_argument("--radar", action="store_true",
+                    help="lê a página inicial de cada site: WhatsApp publicado, chat ou CRM instalado, agendamento "
+                         "online e CNPJ; calcula score_ia (0-100) e motivo e ordena do maior para o menor. Com "
+                         "--reviews, conta reclamações de atendimento nas avaliações. 0 tokens de LLM")
+    br.add_argument("--cnpj", action="store_true",
+                    help="CNPJ do site (com dígito conferido) e dados públicos na BrasilAPI: razão social, porte, "
+                         "abertura, CNAE e situação (sem sócios). Fala com brasilapi.com.br")
+    br.add_argument("--com-whatsapp", action="store_true", help="só quem tem WhatsApp (celular no Maps ou no site)")
+    br.add_argument("--sem-chat", action="store_true", help="só sites sem chat nem CRM instalado (liga o --radar)")
+    br.add_argument("--score-min", type=int, metavar="N", help="só score_ia de N para cima (liga o --radar)")
+    br.add_argument("--porte", metavar="LISTA", help="só estes portes, ex.: MEI,ME,EPP (liga o --cnpj)")
+    br.add_argument("--ativa", action="store_true", help="só empresas com situação ATIVA na Receita (liga o --cnpj)")
     a = ap.parse_args()
+    a.radar = a.radar or a.sem_chat or a.score_min is not None
+    a.cnpj = a.cnpj or bool(a.porte) or a.ativa
+    portes = {x.strip().upper() for x in (a.porte or "").split(",") if x.strip()}
+    if portes - {"MEI", "ME", "EPP", "DEMAIS"}:
+        sys.exit("✗ --porte aceita MEI, ME, EPP e DEMAIS, separados por vírgula.")
+    late = a.has_email or a.com_whatsapp or a.radar or a.cnpj  # filtros que só valem depois de ler os sites
     if a.browser_sites:
         try:
             _web().check_available()
@@ -1375,7 +1417,9 @@ def main():
     rows = [r for r in dedupe(rows, exclude=excluded) if keep_row(r, a)]
     if len(rows) != before:
         print(f"  filters and --exclude kept {len(rows)} of {before} rows")
-    if a.limit and not a.has_email:
+    for r in rows:
+        r.update(brasil.phone_fields(r))
+    if a.limit and not late:
         rows = rows[:a.limit]
     SALVAGE["rows"] = rows  # Ctrl-C in the crawl below keeps the filtered rows, not the raw ones
     if a.full:
@@ -1383,7 +1427,7 @@ def main():
     elif a.fields:
         fields = [c.strip() for c in a.fields.split(",") if c.strip()]
     else:
-        fields = LEAD
+        fields = LEAD_BR
     if a.reviews and not a.full:  # the page loads were paid for: keep what they read
         fields = fields + [c for c in ("reviews_per_rating", "user_reviews") if c not in fields]
     if before and not rows:
@@ -1409,7 +1453,7 @@ def main():
             dead = total - sum(1 for r in rows if r.get("emails"))
             print(f"  dropped {dead} addresses on domains that do not exist")
     if a.has_email:
-        rows = [r for r in rows if r.get("emails")][:a.limit or None]
+        rows = [r for r in rows if r.get("emails")]
         print(f"  --has-email kept {len(rows)} rows")
 
     # Enrichment runs on the raw rows, which always carry the website, whatever --fields keeps.
@@ -1436,6 +1480,44 @@ def main():
         ads = sum(1 for r in rows if "yes" in (r.get("fb_pixel"), r.get("google_ads_tag")))
         print(f"  Meta Pixel or Google Ads tag on {ads}/{len(rows)} websites; "
               f"rows sorted by intent_score (highest first)")
+    if a.radar:
+        print("▶ Radar de I.A.: WhatsApp, chat, agendamento e CNPJ na página inicial de cada site (0 tokens de LLM)…")
+        enrich_sites(rows, brasil.radar_site, brasil.RADAR_FIELDS, "radar")
+        for r in rows:
+            brasil.enrich(r, radar=True)
+        rows.sort(key=lambda r: r["score_ia"], reverse=True)
+        fields = fields + [c for c in brasil.RADAR_FIELDS + brasil.SCORE_FIELDS if c not in fields]
+        sem_chat = sum(1 for r in rows if r.get("atendimento_site") == brasil.NENHUM)
+        print(f"  {sem_chat}/{len(rows)} sites sem chat; {sum(1 for r in rows if r.get('whatsapp_site'))} com WhatsApp "
+              f"publicado; linhas do maior score_ia para o menor")
+    if a.cnpj:
+        if not a.radar:
+            print("▶ CNPJ: procurando no site de cada negócio…")
+            enrich_sites(rows, lambda html: {"cnpj": brasil.find_cnpj(html)}, ["cnpj"], "CNPJ", deep=a.deep_emails)
+        todo = [r for r in rows if r.get("cnpj")]
+        print(f"▶ BrasilAPI: consultando {len(todo)} CNPJ(s) (razão social, porte, abertura, CNAE, situação)…")
+        for r in rows:
+            r.update({k: r.get(k, "") for k in brasil.CNPJ_FIELDS})
+        with ThreadPoolExecutor(max_workers=3) as ex:  # API pública e gratuita: poucas consultas por vez
+            for r, got in zip(todo, ex.map(lambda r: brasil.lookup_cnpj(r["cnpj"]), todo)):
+                r.update(got)
+        fields = fields + [c for c in ["cnpj"] + brasil.CNPJ_FIELDS if c not in fields]
+        print(f"  dados da Receita para {sum(1 for r in todo if r.get('razao_social'))}/{len(todo)} CNPJ(s)")
+    before = len(rows)
+    if a.com_whatsapp:
+        rows = [r for r in rows if r.get("whatsapp_site") or r.get("whatsapp")]
+    if a.sem_chat:
+        rows = [r for r in rows if r.get("atendimento_site") == brasil.NENHUM]
+    if a.score_min is not None:
+        rows = [r for r in rows if r.get("score_ia", 0) >= a.score_min]
+    if portes:
+        rows = [r for r in rows if r.get("porte") in portes]
+    if a.ativa:
+        rows = [r for r in rows if r.get("situacao") == "ATIVA"]
+    if len(rows) != before:
+        print(f"  filtros do Brasil e do radar mantiveram {len(rows)} de {before} linhas")
+    if a.limit and late:
+        rows = rows[:a.limit]
     results = [{k: r.get(k, "") for k in fields} for r in rows]
 
     # Default output is a CSV file (opens in Excel / Google Sheets). Use --json (or a .json --out path) for JSON.

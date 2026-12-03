@@ -506,13 +506,14 @@ class Api(Server):
         csp = r.getheader("Content-Security-Policy")
         nonce = re.search(r"'nonce-([^']+)'", csp).group(1)
         self.assertIn(f'<script nonce="{nonce}">', body.decode())
-        self.assertIn("github.com/Mahanaicoach/google-maps-scraper-kit", body.decode())
+        self.assertIn("github.com/Mahanaicoach/google-maps-scraper-kit", body.decode())  # crédito ao kit original
+        self.assertIn("github.com/Liga-da-I-A/google-maps-leads-br", body.decode())
         self.assertIn("frame-ancestors 'none'", csp)
-        # sponsors.json from raw.githubusercontent.com and the latest release from api.github.com, nothing else
-        self.assertIn("connect-src 'self' https://raw.githubusercontent.com https://api.github.com;", csp)
-        self.assertIn("assets/sponsors/sponsors.json", body.decode())
+        # só a última release no api.github.com; sem patrocinadores nem lista de categorias de fora
+        self.assertIn("connect-src 'self' https://api.github.com;", csp)
+        self.assertNotIn("raw.githubusercontent.com", body.decode())
         self.assertIn("/releases/latest", body.decode())
-        self.assertNotRegex(body.decode(), r"\{[a-z_]+\}")  # every placeholder filled
+        self.assertNotRegex(body.decode(), r"\{\{[A-Z_]+\}\}")  # every placeholder filled
         code, body, _ = self.call("GET", "/api/openapi.json")
         self.assertEqual(json.loads(body)["paths"]["/api/v1/jobs"]["post"]["requestBody"]["content"]["application/json"]
                          ["schema"]["required"], ["name", "keywords", "lang", "max_time"])
@@ -1260,7 +1261,7 @@ class ApiP3(Server):
         self.assertEqual((code, r.getheader("Content-Type")), (200, "text/csv; charset=utf-8"))
         self.assertTrue(r.getheader("Content-Disposition").endswith('-leads.csv"'))
         got = list(csv.DictReader(io.StringIO(body.decode())))
-        self.assertEqual((list(got[0]), got[1]["title"], len(got)), (jobs.LEAD, '\'=HYPERLINK("http://x")', 2))
+        self.assertEqual((list(got[0]), got[1]["title"], len(got)), (jobs.LEAD_BR, '\'=HYPERLINK("http://x")', 2))
         self.assertEqual(self.call("GET", f"/download?id={jid}&format=leads")[1], body)
         sid = json.loads(self.call("POST", "/api/v1/jobs", dict(GOOD, socials=True))[1])["id"]
         row = dict(jobs.to_row(place(3), "k"), emails="noreply@cafe.com, a@b.wixpress.com, hi@cafe.com",
@@ -1268,7 +1269,23 @@ class ApiP3(Server):
         self.store.append(sid, [row], jobs.fields({"socials": True}))
         got = list(csv.DictReader(io.StringIO(self.call("GET", f"/api/v1/jobs/{sid}/download?format=leads")[1].decode())))
         self.assertEqual((list(got[0]), got[0]["emails"], got[0]["instagram"]),
-                         (jobs.LEAD + jobs.SOCIALS, "hi@cafe.com", "https://instagram.com/cafe"))
+                         (jobs.LEAD_BR + jobs.SOCIALS, "hi@cafe.com", "https://instagram.com/cafe"))
+        # google-maps-leads-br: um job com radar traz as colunas do radar e o score_ia, do maior para o menor
+        rid = json.loads(self.call("POST", "/api/v1/jobs", dict(GOOD, radar=True))[1])["id"]
+        cols = jobs.fields({"radar": True})
+        self.assertEqual(cols[-4:], jobs.brasil.RADAR_FIELDS)
+        baixo = dict(jobs.to_row(place(4), "k"), website="https://a.com.br", atendimento_site="Blip", agendamento_online="nenhum")
+        alto = dict(jobs.to_row(place(5), "k"), website="https://b.com.br", atendimento_site="nenhum",
+                    agendamento_online="nenhum", phone="(11) 98765-4321", review_count="150")
+        self.store.append(rid, [baixo, alto], cols)
+        got = list(csv.DictReader(io.StringIO(self.call("GET", f"/api/v1/jobs/{rid}/download?format=leads")[1].decode())))
+        self.assertEqual(list(got[0]), jobs.LEAD_BR + jobs.brasil.RADAR_FIELDS + jobs.brasil.SCORE_FIELDS)
+        self.assertEqual((got[0]["score_ia"], got[0]["telefone_tipo"]), ("67", "celular"))
+        self.assertEqual(got[0]["whatsapp"], "https://wa.me/5511987654321")
+        self.assertTrue(got[0]["motivo"].startswith("150 avaliações · sem chat no site"))
+        painel = json.loads(self.call("GET", f"/api/v1/jobs/{rid}/download?format=painel")[1])
+        self.assertEqual((painel["colunas"], len(painel["linhas"]), painel["linhas"][0]["score_ia"]),
+                         (jobs.LEAD_BR + jobs.brasil.RADAR_FIELDS + jobs.brasil.SCORE_FIELDS, 2, 67))
         for s, want in (("@SUM(1)", "'@SUM(1)"), ("-2+3", "'-2+3"), ("\tx", "'\tx"), ("+44 20 7946 0958", "+44 20 7946 0958"),
                         ("Joe's", "Joe's"), ("-", "-"), (None, ""), ("'-x", "''-x"), ("'plain", "'plain"),
                         ("+1 512-555-0100 ext. 12", "+1 512-555-0100 ext. 12"), ("+1 512-555-0100 x12", "+1 512-555-0100 x12")):
@@ -1285,51 +1302,50 @@ class ApiP3(Server):
         self.assertEqual(spec["paths"]["/api/v1/jobs"]["post"]["requestBody"]["content"]["application/json"]
                          ["schema"]["required"], ["name", "keywords", "lang", "max_time"])
         ui = self.call("GET", "/")[1].decode()
+        self.assertIn('<html lang="pt-BR">', ui)
         self.assertIn('id="country"', ui)
         self.assertIn('<input id="what" role="combobox"', ui)
         self.assertIn('<input id="where" role="combobox"', ui)
-        self.assertIn("const TYPES = " + json.dumps(serve.TYPES) + ";", ui)  # the kit's own types work offline
-        self.assertIn(serve.CATEGORIES, ui)  # Google's category names: loaded by the browser from GitHub, pinned
-        self.assertRegex(serve.CATEGORIES, r"/[0-9a-f]{40}/")
-        front = ui.split("<details>")[0]  # what a beginner sees before opening a section
-        self.assertIn('<input type="checkbox" id="email" checked>', front)
-        self.assertIn('<input type="checkbox" id="socials" checked>', front)  # socials on by default
+        self.assertIn("const TYPES = " + json.dumps(serve.TYPES) + ";", ui)  # os nichos em PT funcionam offline
+        self.assertIn("Clínicas odontológicas", serve.TYPES)
+        front = ui.split("<details>")[0]  # o que aparece antes de abrir uma seção
+        for box in ("radar", "email", "socials"):  # ligados por padrão
+            self.assertIn(f'<input type="checkbox" id="{box}" checked>', front)
+        self.assertIn('<input type="checkbox" id="cnpj">', front)  # BrasilAPI só quando pedem
         for el in ('id="depth"', 'id="lang"', 'id="max_time"', 'id="proxies"', 'id="reviews"'):
             self.assertNotIn(el, front)
             self.assertIn(el, ui)
-        self.assertEqual(ui.count("<details>"), 3)  # location and language, advanced options, proxies
-        self.assertNotIn("lobstr.io</a>", ui)
-        self.assertIn("socials: $('socials').checked", ui)
-        self.assertIn("if (proxies.length) body.proxies = proxies", ui)
-        # preset only: Enter in a box never submits; text not in a list is refused; each type is searched in
-        # each city, one job per city centred on it; downloads are named after the search; local times; a favicon
-        for rule in ("} else if (ev.key === 'Enter') {  // never submits the form", "if (active >= 0) pick(active);",
-                     "is not in the list", "is not picked yet", "whats.map(w => w + ' in ' + c.label)",
+        self.assertIn('<input id="lang" value="pt"', ui)
+        self.assertEqual(ui.count("<details>"), 3)  # local e idioma, opções avançadas, proxies
+        for rule in ("socials: $('socials').checked", "radar: $('radar').checked", "cnpj: $('cnpj').checked",
+                     "if (proxies.length) body.proxies = proxies"):
+            self.assertIn(rule, ui)
+        # Enter nunca envia; "Onde" só aceita a lista, "O quê" aceita texto livre; um job por cidade centralizado nela
+        for rule in ("} else if (ev.key === 'Enter') {  // nunca envia o formulário", "if (active >= 0 && !stale) pick(active);",
+                     "não está na lista", "ainda não foi escolhida", "whats.map(w => w + ' em ' + place(c.label))",
                      "lat: c.lat, lon: c.lon", "for (const c of wheres)", "'/api/v1/cities?q=' + encodeURIComponent(q)",
-                     "stale = true", "!stale) say("):  # Enter picks nothing while a lookup for newer text is pending
+                     "stale = true", "!stale) say(", "}, true);"):
             self.assertIn(rule, ui)
-        for gone in ('id="keywords"', 'id="coords"', 'id="kwpick"', "<datalist", "Start anyway"):
-            self.assertNotIn(gone, ui)
-        self.assertIn("a.download = fileName(j) + (fmt === 'leads' ? '-leads.csv' : '.' + fmt)", ui)
-        self.assertIn("button(row, 'Leads CSV', () => download(j, 'leads'))", ui)
-        self.assertIn("toLocaleString", ui)
+        self.assertIn("save(await r.blob(), fileName(j) + (fmt === 'leads' ? '-leads.csv' : '.' + fmt))", ui)
+        self.assertIn("button(row, 'CSV de leads', () => download(j, 'leads'))", ui)
+        self.assertIn("button(row, 'Ver leads', () => openViewer(j), 'open')", ui)
+        self.assertIn("'/download?format=painel'", ui)
+        self.assertIn("toLocaleString('pt-BR'", ui)
         self.assertIn('<link rel="icon" href="data:image/svg+xml,', ui)
-        # as gosom: a star button, and a sponsor box that can be closed; paid sponsors in it only when
-        # sponsors.json lists one Mahan marked "ui": true, https links only, four at most
-        self.assertIn('Star on GitHub</a>', ui)
-        self.assertIn('Sponsor on GitHub</a>', ui)
-        self.assertIn('id="sp-close"', ui)
-        self.assertIn('<div class="sp-grid" id="sp-grid" hidden>', ui)
-        for rule in ("s.ui === true", "s.url.startsWith('https://')", ".slice(0, 4)", "noopener noreferrer sponsored"):
+        # sem caixa de patrocinadores; crédito e licença no rodapé
+        for gone in ('id="sponsors"', "sponsors.json", "sp-grid", ".innerHTML"):
+            self.assertNotIn(gone, ui)  # texto raspado entra sempre como texto, nunca como HTML
+        self.assertIn("sob a licença AGPL-3.0", ui)
+        # visualizador: links só http(s), WhatsApp só wa.me, CSV com proteção contra fórmula, aviso de LGPD
+        for rule in ("x.protocol === 'https:' || x.protocol === 'http:'", "/^https:\\/\\/wa\\.me\\//.test(base)",
+                     "const FORMULA =", "rel = 'noopener noreferrer'", "LGPD", "Disparo em massa"):
             self.assertIn(rule, ui)
-        self.assertNotIn(".innerHTML", ui)  # sponsor text is set as text, never parsed as HTML
-        # update notice: hidden by default, filled from GitHub's latest release once a day, shown only when newer
+        # aviso de versão nova: escondido, lido da última release uma vez por dia, só quando é mais nova
         self.assertIn('<div class="update" id="update" role="status" hidden>', ui)
-        for rule in ("gmskit-update", "api.github.com/repos/Mahanaicoach/google-maps-scraper-kit/releases/latest",
-                     "newer(tag, mine)", "bash scripts/update.sh"):
+        for rule in ("gmleads-update", "api.github.com/repos/Liga-da-I-A/google-maps-leads-br/releases/latest", "newer(tag, mine)"):
             self.assertIn(rule, ui)
         script = re.search(r"<script nonce=[^>]+>(.*)</script>", ui, re.S).group(1)
-        self.assertNotIn("'\n'", script)  # PAGE must say \\n: a bare newline in a JS string breaks the page
+        self.assertNotIn("'\n'", script)  # uma quebra de linha crua numa string JS quebra a página
 
 
 class ApiKeyDocs(Server):
@@ -1353,7 +1369,7 @@ class Presets(Server):
         self.addCleanup(shutil.rmtree, tmp, True)
         self.assertEqual(serve.load_types(tmp), [])  # no file
         for bad in ("{not json", '["Dentists", 5]'):
-            with open(os.path.join(tmp, "business-types.json"), "w") as f:
+            with open(os.path.join(tmp, "nichos-br.json"), "w") as f:
                 f.write(bad)
             self.assertEqual(serve.load_types(tmp), [])
         with open(os.path.join(tmp, "cities.tsv.gz"), "wb") as f:  # the real file cut short
@@ -1371,9 +1387,11 @@ class Presets(Server):
         self.assertEqual(self.cities("!!!"), [])  # punctuation only is not "nothing typed"
 
     def test_where(self):
-        top = self.cities("")  # nothing typed: the biggest US cities
-        self.assertEqual((len(top), top[0]["label"]), (20, "New York City, New York, US"))
-        self.assertTrue(all(c["country"] == "US" for c in top))
+        top = self.cities("")  # nada digitado: as maiores cidades do Brasil
+        self.assertEqual((len(top), top[0]["label"]), (20, "São Paulo, BR"))
+        self.assertTrue(all(c["country"] == "BR" for c in top))
+        self.assertEqual(self.cities("campinas")[0]["label"], "Campinas, São Paulo, BR")
+        self.assertEqual(self.cities("sao paulo")[1]["label"], "São Paulo de Olivença, Amazonas, BR")  # Brasil antes de PT
         self.assertEqual(self.cities("austin")[0], {"label": "Austin, Texas, US", "lat": "30.2672", "lon": "-97.7431",
                                                     "country": "US"})
         self.assertEqual([c["label"] for c in self.cities("Austin, Tex")], ["Austin, Texas, US"])
