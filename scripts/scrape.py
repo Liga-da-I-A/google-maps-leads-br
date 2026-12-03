@@ -1546,6 +1546,7 @@ def main():
         write(out)
     for w in dict.fromkeys(WARNINGS):
         print(f"⚠ {w}")
+    print(f"  {len(results)} linha(s) no arquivo")  # o número final, depois de filtros e --limit
     send_to_panel(job_id, fields, results)
     # No preview rows: an agent reads this output, and scraped text stays in the file, never in its context.
     print(f"  saved → {os.path.abspath(out)}  (opens in Excel or Google Sheets)")
