@@ -1565,6 +1565,14 @@ class UpdateNotice(unittest.TestCase):
                     enginepy.update_hint()
                 self.assertEqual(out.getvalue(), "")
                 self.assertFalse(os.path.exists(cache))
+            # a cache written by the original kit (another releases URL) is ignored
+            with open(cache, "w") as f:
+                json.dump({"t": time.time(), "tag": "v2.3.2"}, f)
+            with mock.patch.object(enginepy, "UPDATE_CACHE", cache), mock.patch.object(enginepy, "HOME", d),                  mock.patch.object(enginepy, "local_version", return_value="1.0.0"),                  mock.patch.object(enginepy.urllib.request, "urlopen", side_effect=OSError("offline")),                  mock.patch.dict(os.environ, {"SCRAPER_NO_UPDATE_CHECK": ""}):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    enginepy.update_hint()
+                self.assertEqual(out.getvalue(), "")
             # opted out: no request at all
             with mock.patch.object(enginepy, "UPDATE_CACHE", cache), \
                  mock.patch.object(enginepy.urllib.request, "urlopen") as urlopen, \

@@ -366,7 +366,8 @@ def latest_release(now=None):
     try:
         with open(UPDATE_CACHE, encoding="utf-8") as f:
             c = json.load(f)
-        if now - float(c.get("t", 0)) < 86400:
+        # só vale o cache deste repo: um cache do kit original (outro RELEASES) é ignorado
+        if c.get("url") == RELEASES and now - float(c.get("t", 0)) < 86400:
             return str(c.get("tag", ""))
     except (OSError, ValueError, TypeError):
         pass
@@ -380,7 +381,7 @@ def latest_release(now=None):
     try:
         os.makedirs(HOME, exist_ok=True)
         with open(UPDATE_CACHE, "w", encoding="utf-8") as f:
-            json.dump({"t": now, "tag": tag}, f)
+            json.dump({"t": now, "tag": tag, "url": RELEASES}, f)
     except OSError:
         pass
     return tag
