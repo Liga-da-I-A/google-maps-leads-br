@@ -13,6 +13,7 @@ stick on "working". Standard library only.
 
 Modificado em 2026-12-03 para o google-maps-leads-br (Liga da I.A): jobs com radar (WhatsApp, chat,
 agendamento e CNPJ do site), consulta de CNPJ na BrasilAPI e Leads CSV com telefone, radar e score_ia.
+A lista enriquecida do scripts/scrape.py fica em <id>-leads.json (Store.save_leads, valid_leads).
 """
 import concurrent.futures, csv, html, http.client, io, ipaddress, json, math, os, re, socket
 import shutil, sqlite3, tempfile, threading, time, urllib.parse, urllib.request, uuid
@@ -384,7 +385,7 @@ class Store:
     def delete(self, jid):
         with self.lock, self.db:
             gone = self.db.execute("DELETE FROM jobs WHERE id = ?", (jid,)).rowcount
-            for path in (self.csv_path(jid), self.csv_path(jid) + ".tmp"):
+            for path in (self.csv_path(jid), self.csv_path(jid) + ".tmp", self.leads_path(jid)):
                 try:
                     os.remove(path)
                 except OSError:
@@ -462,6 +463,30 @@ class Store:
     def csv_path(self, jid):
         return os.path.join(self.folder, f"{jid}.csv")
 
+    def leads_path(self, jid):
+        """A lista enriquecida que o scripts/scrape.py entrega (radar, CNPJ, e-mails fundos), ao lado do CSV."""
+        return os.path.join(self.folder, f"{jid}-leads.json")
+
+    def save_leads(self, jid, cols, rows):
+        """Guarda a lista enriquecida de um job que existe; False quando o job não existe."""
+        with self.lock:
+            if not self._exists(jid):
+                return False
+            tmp = self.leads_path(jid) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"colunas": cols, "linhas": rows}, f, ensure_ascii=False)
+            os.replace(tmp, self.leads_path(jid))
+            return True
+
+    def read_leads(self, jid):
+        with self.lock:
+            try:
+                with open(self.leads_path(jid), encoding="utf-8") as f:
+                    d = json.load(f)
+                return d["colunas"], d["linhas"]
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+
     def _exists(self, jid):
         return self.db.execute("SELECT 1 FROM jobs WHERE id = ?", (jid,)).fetchone() is not None
 
@@ -531,6 +556,27 @@ class Store:
         """The job's rows as dicts ([] before its first row)."""
         data = self.read_csv(jid)
         return list(csv.DictReader(io.StringIO(data.decode("utf-8", "replace")))) if data else []
+
+
+LEADS_COL = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def valid_leads(body):
+    """A lista que o scripts/scrape.py entrega ao painel: {"colunas": [...], "linhas": [{...}]}. Só nomes de
+    coluna simples e valores de texto; ValueError com o motivo quando não serve."""
+    if not isinstance(body, dict) or not isinstance(body.get("colunas"), list) or not isinstance(body.get("linhas"), list):
+        raise ValueError("leads must be {\"colunas\": [...], \"linhas\": [...]}")
+    cols = body["colunas"]
+    if not 0 < len(cols) <= 120 or not all(isinstance(c, str) and LEADS_COL.match(c) for c in cols):
+        raise ValueError("invalid colunas")
+    if len(body["linhas"]) > 20000:
+        raise ValueError("too many linhas")
+    rows = []
+    for r in body["linhas"]:
+        if not isinstance(r, dict):
+            raise ValueError("each linha must be an object")
+        rows.append({c: ("" if r.get(c) is None else str(r.get(c)))[:20000] for c in cols})
+    return cols, rows
 
 
 def public(job):

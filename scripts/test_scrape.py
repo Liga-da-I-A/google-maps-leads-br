@@ -1638,6 +1638,28 @@ class PreviewHook(unittest.TestCase):
         self.assertEqual(self.hook("python3 scripts/scrape.py x", "  saved → /nope.csv  (x)\n"), "")
 
 
+class PanelHandoff(unittest.TestCase):
+    """google-maps-leads-br: o scrape.py entrega ao motor a lista do arquivo, para o Ver leads do painel."""
+    def test_sends_the_file_rows_and_prints_no_scraped_value(self):
+        rows = [{"title": "Biz A", "score_ia": "80"}]
+        out = io.StringIO()
+        with mock.patch.object(scrape, "req", return_value=(200, b"{}")) as req, redirect_stdout(out):
+            scrape.send_to_panel("job-1", ["title", "score_ia"], rows)
+        req.assert_called_once_with("PUT", "/api/v1/jobs/job-1/leads", {"colunas": ["title", "score_ia"], "linhas": rows})
+        self.assertIn("Ver leads", out.getvalue())
+        self.assertNotIn("Biz A", out.getvalue())
+
+    def test_a_failure_never_stops_the_run(self):
+        out = io.StringIO()
+        err = scrape.urllib.error.HTTPError("u", 405, "x", None, None)
+        with mock.patch.object(scrape, "req", side_effect=err), redirect_stdout(out):
+            scrape.send_to_panel("job-1", ["title"], [{"title": "Biz A"}])
+        self.assertIn("HTTP 405", out.getvalue())
+        with mock.patch.object(scrape, "req") as req:
+            scrape.send_to_panel("job-1", ["title"], [])
+            req.assert_not_called()
+
+
 class LeadsTool(unittest.TestCase):
     """scripts/leads.py answers row questions in code: it prints numbers and a path, never a scraped value."""
     def test_filter_and_sort_print_no_scraped_value(self):

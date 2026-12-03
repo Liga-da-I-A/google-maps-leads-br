@@ -17,7 +17,8 @@ Standard library only.
 
 Modificado em 2026-12-03 para o google-maps-leads-br (Liga da I.A): painel em português
 (engine/painel.html) com visualizador de leads, nichos em PT, cidades do Brasil primeiro, jobs com
-radar e CNPJ (a consulta de CNPJ fala com a BrasilAPI, só quando o job pede).
+radar e CNPJ (a consulta de CNPJ fala com a BrasilAPI, só quando o job pede), e PUT
+/api/v1/jobs/{id}/leads, por onde o scripts/scrape.py entrega a lista enriquecida que o Ver leads mostra.
 """
 import argparse, csv, gzip, hmac, html, io, json, os, re, secrets, signal, socket, socketserver, sqlite3, sys, threading, unicodedata, zlib
 import urllib.parse
@@ -68,6 +69,8 @@ LOCAL = r"(localhost|127\.0\.0\.1|\[::1\])"
 HOST_OK = re.compile(rf"^{LOCAL}(:\d{{1,5}})?$", re.I)
 ORIGIN_OK = re.compile(rf"^https?://{LOCAL}(:\d{{1,5}})?$", re.I)
 JOB_PATH = re.compile(r"^/api/v1/jobs/([0-9a-f-]{36})(/download)?$")
+LEADS_PATH = re.compile(r"^/api/v1/jobs/([0-9a-f-]{36})/leads$")  # a lista enriquecida do scripts/scrape.py
+LEADS_MAX_BODY = 16 << 20
 JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _log_lock = threading.Lock()
 _REPLIED = object()  # body() answered the request itself (a bad body)
@@ -205,6 +208,9 @@ OPENAPI = {
                                                           "?format=leads for the 8 lead fields and socials with junk "
                                                           "emails dropped, as scripts/scrape.py writes them; "
                                                           "?format=json for a JSON array of the same rows"}},
+        "/api/v1/jobs/{id}/leads": {"put": {"summary": "Stores the enriched lead list scripts/scrape.py wrote "
+                                                     "({colunas, linhas}); the panel's Ver leads shows it instead of "
+                                                     "the raw rows"}},
         "/api/v1/cities": {"get": {"summary": "Up to 20 cities for the web UI's Where box, each {label, lat, lon, "
                                               "country}: ?q=aus gives the biggest whose \"name, region, country\" "
                                               "starts with it, Brazil first, no q the biggest Brazilian cities (GeoNames, CC BY 4.0)"}},
@@ -302,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
             self.close_connection = True
             self.fail(411, "send a Content-Length")
@@ -311,9 +317,9 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if not 0 <= n <= MAX_BODY:
+        if not 0 <= n <= limit:
             self.close_connection = True
-            self.fail(413 if n > MAX_BODY else 400, "the body must be 1 MB or less")
+            self.fail(413 if n > limit else 400, f"the body must be {limit >> 20} MB or less")
             return _REPLIED
         try:
             return json.loads(self.rfile.read(n) or b"null")
@@ -337,6 +343,12 @@ class Handler(BaseHTTPRequestHandler):
         if fmt == "painel":  # o visualizador de leads do painel: as colunas da lista de leads e o link do Maps
             rows, cols = jobs.lead_rows(data)
             linhas = [dict({c: r.get(c, "") for c in cols}, link=r.get("link", "")) for r in rows]
+            enriched = self.server.store.read_leads(jid)
+            if enriched:  # o scrape.py entregou a lista com radar, CNPJ e e-mails: ela vale mais que a crua
+                cols, rows = enriched
+                links = {(r.get("title", ""), r.get("address", "")): r.get("link", "") for r in linhas}
+                linhas = [dict(r, link=r.get("link") or links.get((r.get("title", ""), r.get("address", "")), ""))
+                          for r in rows]
             return self.reply(200, json.dumps({"colunas": cols, "linhas": linhas}, ensure_ascii=False).encode(),
                               "application/json; charset=utf-8")
         if fmt != "csv":
@@ -383,6 +395,29 @@ class Handler(BaseHTTPRequestHandler):
         self.fail(404, "not found")
 
     do_HEAD = do_GET  # the same headers (X-Engine included), no body
+
+    def do_PUT(self):
+        """PUT /api/v1/jobs/{id}/leads: o scripts/scrape.py entrega a lista enriquecida, que o painel mostra."""
+        if not self.guard():
+            return
+        m = LEADS_PATH.match(self.path.split("?")[0])
+        if not m:
+            return self.fail(404, "not found")
+        body = self.body(LEADS_MAX_BODY)
+        if body is _REPLIED:
+            return
+        try:
+            cols, rows = jobs.valid_leads(body)
+        except ValueError as e:
+            return self.fail(422, str(e))
+        try:
+            saved = self.server.store.save_leads(m.group(1), cols, rows)
+        except OSError as e:
+            return self.fail(500, f"could not store the leads: {e}")
+        if not saved:
+            return self.fail(404, "job not found")
+        log(f"job {m.group(1)}: {len(rows)} enriched lead(s) stored for the panel")
+        self.reply(200, {"linhas": len(rows)})
 
     def do_POST(self):
         if not self.guard():

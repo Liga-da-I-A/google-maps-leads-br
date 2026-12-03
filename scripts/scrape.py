@@ -1421,6 +1421,10 @@ def main():
         r.update(brasil.phone_fields(r))
     if a.limit and not late:
         rows = rows[:a.limit]
+    if rows:  # só contagens: o agente informa quantos têm celular sem abrir o arquivo
+        tipos = [r.get("telefone_tipo", "") for r in rows]
+        print(f"  telefones: {tipos.count('celular')} celular, {tipos.count('fixo')} fixo, "
+              f"{sum(1 for t in tipos if t)} com telefone de {len(rows)}")
     SALVAGE["rows"] = rows  # Ctrl-C in the crawl below keeps the filtered rows, not the raw ones
     if a.full:
         fields = list(rows[0].keys()) if rows else LEAD
@@ -1542,6 +1546,7 @@ def main():
         write(out)
     for w in dict.fromkeys(WARNINGS):
         print(f"⚠ {w}")
+    send_to_panel(job_id, fields, results)
     # No preview rows: an agent reads this output, and scraped text stays in the file, never in its context.
     print(f"  saved → {os.path.abspath(out)}  (opens in Excel or Google Sheets)")
     if blocked:  # a non-zero exit, so an agent or a scheduled run knows the scrape was cut short
@@ -1550,6 +1555,19 @@ def main():
                  "--exclude on this file to get only the rest.")
     if skipped or failed_places:  # the ⚠ Incomplete line above says what is missing; exit 0 means complete
         sys.exit(1)
+
+
+def send_to_panel(job_id, fields, results):
+    """Entrega ao motor a lista que foi para o arquivo, para o Ver leads do painel mostrar o radar, o CNPJ e os
+    e-mails que o script achou. Falhar aqui não perde nada: o arquivo já está salvo."""
+    if not job_id or not results:
+        return
+    try:
+        req("PUT", f"/api/v1/jobs/{job_id}/leads", {"colunas": list(fields), "linhas": results})
+        print(f"  painel: Ver leads mostra esta lista em {BASE}")
+    except (OSError, ValueError) as e:  # motor antigo (405), parado ou lista grande demais
+        code = getattr(e, "code", "")
+        print(f"  painel: não recebeu esta lista{f' (HTTP {code})' if code else ''}; o arquivo tem tudo")
 
 
 def interrupted():

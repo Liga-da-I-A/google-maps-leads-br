@@ -67,6 +67,8 @@ da Receita ficam de fora. É a única opção que fala com um serviço além do 
   você decide se envia.
 - **Status por lead** (novo, contatado, respondeu, descartado), salvo no navegador.
 - **CSV filtrado** com o status de cada lead, pronto para subir no CRM.
+- **Busca feita pelo terminal ou pelo agente também aparece completa.** Ao terminar, o `scripts/scrape.py`
+  entrega ao motor a mesma lista do arquivo (com radar, CNPJ e e-mails), e o "Ver leads" do job mostra ela.
 
 ### Filtros novos no terminal
 
@@ -119,7 +121,7 @@ estão em `docs/README-kit-original.md` e `docs/SETUP-kit-original.md`.
 Novos: `engine/brasil.py`, `engine/test_brasil.py`, `engine/painel.html`, `engine/presets/nichos-br.json`,
 `.claude/commands/prospectar.md`, este `LIGA.md`. Alterados: `engine/jobs.py`, `engine/serve.py`,
 `scripts/scrape.py`, `scripts/engine.py` (aviso de versão), `scripts/update.sh`, os testes
-`engine/test_engine.py`, `scripts/test_scrape.py` e `scripts/test_update.sh`. Cada arquivo de código
+`engine/test_engine.py`, `scripts/test_scrape.py` e `scripts/test_update.sh` (o `scrape.py` também entrega a lista ao painel e imprime a contagem de celulares). Cada arquivo de código
 alterado diz no topo o que mudou e quando. Traduzidos e adaptados: `README.md`, `SETUP.md`, `CLAUDE.md`,
 `AGENTS.md`, a skill e os comandos em `.claude/commands/`.
 

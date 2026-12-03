@@ -1286,6 +1286,22 @@ class ApiP3(Server):
         painel = json.loads(self.call("GET", f"/api/v1/jobs/{rid}/download?format=painel")[1])
         self.assertEqual((painel["colunas"], len(painel["linhas"]), painel["linhas"][0]["score_ia"]),
                          (jobs.LEAD_BR + jobs.brasil.RADAR_FIELDS + jobs.brasil.SCORE_FIELDS, 2, 67))
+        # o scrape.py entrega a lista enriquecida e o Ver leads passa a mostrar ela, com o link do Maps
+        cru = json.loads(self.call("GET", f"/api/v1/jobs/{sid}/download?format=painel")[1])
+        lista = {"colunas": ["title", "address", "score_ia", "motivo"],
+                 "linhas": [{"title": row["title"], "address": row["address"], "score_ia": 80, "motivo": "sem chat no site"}]}
+        self.assertEqual(self.call("PUT", f"/api/v1/jobs/{sid}/leads", lista)[0], 200)
+        got = json.loads(self.call("GET", f"/api/v1/jobs/{sid}/download?format=painel")[1])
+        self.assertEqual((got["colunas"], got["linhas"][0]["score_ia"], got["linhas"][0]["link"]),
+                         (lista["colunas"], "80", cru["linhas"][0]["link"]))
+        self.assertTrue(got["linhas"][0]["link"])
+        self.assertEqual(self.call("PUT", f"/api/v1/jobs/{sid}/leads", {"colunas": ["Bad Col"], "linhas": []})[0], 422)
+        self.assertEqual(self.call("PUT", f"/api/v1/jobs/{sid}/leads", {"linhas": []})[0], 422)
+        self.assertEqual(self.call("PUT", "/api/v1/jobs/00000000-0000-0000-0000-000000000000/leads", lista)[0], 404)
+        self.assertEqual(self.call("PUT", f"/api/v1/jobs/{sid}/leads", lista, {"Origin": "https://evil.example"})[0], 403)
+        self.assertTrue(os.path.exists(self.store.leads_path(sid)))
+        self.call("DELETE", f"/api/v1/jobs/{sid}")
+        self.assertFalse(os.path.exists(self.store.leads_path(sid)))
         for s, want in (("@SUM(1)", "'@SUM(1)"), ("-2+3", "'-2+3"), ("\tx", "'\tx"), ("+44 20 7946 0958", "+44 20 7946 0958"),
                         ("Joe's", "Joe's"), ("-", "-"), (None, ""), ("'-x", "''-x"), ("'plain", "'plain"),
                         ("+1 512-555-0100 ext. 12", "+1 512-555-0100 ext. 12"), ("+1 512-555-0100 x12", "+1 512-555-0100 x12")):
