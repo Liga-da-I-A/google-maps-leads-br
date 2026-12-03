@@ -12,6 +12,8 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 G=(git -c user.name=test -c user.email=test@example.com -c init.defaultBranch=main)
 fail() { echo "FAIL: $*"; exit 1; }
+# o update.sh roda git puro e pode criar um commit de merge: o CI não tem identidade de git configurada
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
 # O repo da Liga como está hoje e dois clones dele, como o membro teria.
 "${G[@]}" init -q --bare "$T/up.git"
