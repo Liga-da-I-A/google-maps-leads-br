@@ -1547,7 +1547,7 @@ class UpdateNotice(unittest.TestCase):
                     enginepy.update_hint()
                     enginepy.update_hint()  # the second call reads the cache
                 self.assertEqual(urlopen.call_count, 1)
-                self.assertEqual(out.getvalue().count("↑ Kit v9.9.9 is out (this copy is v2.2.0). Update: bash scripts/update.sh"), 2)
+                self.assertEqual(out.getvalue().count("↑ Saiu a versão v9.9.9 do google-maps-leads-br (esta cópia é a v2.2.0). Atualize: bash scripts/update.sh"), 2)
                 self.assertEqual(json.load(open(cache))["tag"], "v9.9.9")
             # nothing newer: silent
             with mock.patch.object(enginepy, "UPDATE_CACHE", cache), mock.patch.object(enginepy, "local_version", return_value="9.9.9"):

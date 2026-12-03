@@ -35,10 +35,11 @@ LOG_KEEP = 2_000_000  # bytes of engine.log kept across starts
 MARK = "gmskit-engine/"
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # HTTP_PROXY must not catch localhost
 PY = "py" if os.name == "nt" else "python3"  # what the user types; the README says `py` on Windows
-# `status` tells the user when a newer kit is released: one request a day to GitHub's public releases
-# endpoint (nothing about the user in it), cached here. It only prints; scripts/update.sh updates.
-RELEASES = "https://api.github.com/repos/Mahanaicoach/google-maps-scraper-kit/releases/latest"
-RELEASE_PAGE = "https://github.com/Mahanaicoach/google-maps-scraper-kit/releases/latest"
+# `status` avisa quando sai uma versão nova do google-maps-leads-br: um pedido por dia às releases públicas
+# do GitHub (nada sobre o usuário vai nele), guardado aqui. Só avisa; quem atualiza é scripts/update.sh.
+# Modificado em 2026-12-03 (Liga da I.A): releases da Liga, comparadas com LIGA_VERSION do engine/serve.py.
+RELEASES = "https://api.github.com/repos/Liga-da-I-A/google-maps-leads-br/releases/latest"
+RELEASE_PAGE = "https://github.com/Liga-da-I-A/google-maps-leads-br/releases/latest"
 UPDATE_CACHE = os.path.join(HOME, "update-check.json")
 
 
@@ -338,11 +339,11 @@ def status():
 
 
 def local_version():
-    """This copy's engine version, read from engine/serve.py without importing it."""
+    """A versão desta cópia (LIGA_VERSION em engine/serve.py), lida sem importar o arquivo."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine", "serve.py")
     try:
         with open(path, encoding="utf-8") as f:
-            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+            m = re.search(r'^LIGA_VERSION = "([^"]+)"', f.read(), re.M)
         return m.group(1) if m else ""
     except OSError:
         return ""
@@ -371,7 +372,7 @@ def latest_release(now=None):
         pass
     try:
         req = urllib.request.Request(RELEASES, headers={"Accept": "application/vnd.github+json",
-                                                        "User-Agent": "google-maps-scraper-kit"})
+                                                        "User-Agent": "google-maps-leads-br"})
         with urllib.request.urlopen(req, timeout=3) as r:
             tag = str(json.load(r).get("tag_name", ""))
     except Exception:  # noqa: BLE001 - offline, rate-limited, odd answer: no notice this time
@@ -391,7 +392,8 @@ def update_hint():
         return
     mine, tag = local_version(), latest_release()
     if mine and re.match(r"^v?\d+\.\d+\.\d+", tag) and newer(tag, mine):
-        print(f"↑ Kit {tag} is out (this copy is v{mine}). Update: bash scripts/update.sh  ·  {RELEASE_PAGE}")
+        print(f"↑ Saiu a versão {tag} do google-maps-leads-br (esta cópia é a v{mine}). "
+              f"Atualize: bash scripts/update.sh  ·  {RELEASE_PAGE}")
 
 
 JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")

@@ -1,5 +1,7 @@
 # Guides and recipes
 
+> Guias do kit original, em inglês e com exemplos dos EUA. Para o uso no Brasil, comece pelo [README](../README.md), pelo [SETUP.md](../SETUP.md) e pelo [LIGA.md](../LIGA.md). Os originais estão em [README-kit-original.md](README-kit-original.md) e [SETUP-kit-original.md](SETUP-kit-original.md).
+
 Short guides for the Google Maps Scraper Kit. Each page covers one task with the exact commands. Start with the [kit README](../README.md) for setup.
 
 ## Guides

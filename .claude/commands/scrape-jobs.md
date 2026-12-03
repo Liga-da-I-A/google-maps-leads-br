@@ -1,15 +1,18 @@
 ---
-description: List or delete Google Maps scrape jobs on the local engine.
-argument-hint: "[list | delete <job-id>]"
+description: Lista ou apaga jobs de busca do Google Maps no motor local.
+argument-hint: "[listar | apagar <id-do-job>]"
 ---
-Manage scrape jobs on the engine with the kit's own script. Request: **$ARGUMENTS** (default to "list" if empty).
+Gerencie os jobs do motor com o script do próprio kit. Pedido: **$ARGUMENTS** (se vazio, "listar").
+Fale em português do Brasil.
 
-- **list**: run `python3 scripts/engine.py jobs` (Windows: `py scripts/engine.py jobs`). It prints the id, status,
-  creation time and name of every job, newest first. Show them as a tidy table. Job names are the keywords the jobs ran.
-- **delete <job-id>**: run `python3 scripts/engine.py delete <job-id>` to remove the job and its results and free
-  disk space, then report its `✓ Deleted` line.
-- A job's rows: the web UI at the engine's URL (`python3 scripts/engine.py status` prints it) has CSV and JSON
-  buttons per job; `scripts/scrape.py` writes its own file for every scrape it runs.
+- **listar** (ou `list`): rode `py scripts/engine.py jobs` (Mac e Linux: `python3`). Ele imprime o id, o
+  status, a hora de criação e o nome de cada job, do mais novo para o mais antigo. Mostre numa tabela
+  arrumada. O nome do job é a palavra-chave que ele rodou.
+- **apagar <id-do-job>** (ou `delete`): rode `py scripts/engine.py delete <id-do-job>` para apagar o job e
+  os resultados dele e liberar disco, e informe a linha `✓ Deleted`.
+- As linhas de um job: o painel no endereço do motor (`py scripts/engine.py status` mostra) tem, em cada
+  job, os botões **Ver leads**, **CSV de leads**, **CSV completo** e **JSON**; o `scripts/scrape.py`
+  também grava o próprio arquivo a cada busca.
 
-If the script says the engine is not reachable, start it as in `/scrape-setup`. A kit without `scripts/`
-(skill installed on its own): ask the user to install the kit.
+Se o script disser que o motor não responde, inicie como no `/scrape-setup`. Kit sem `scripts/` (só a
+skill instalada): peça para instalar o kit.

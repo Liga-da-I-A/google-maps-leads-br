@@ -15,7 +15,8 @@ python3 scripts/engine.py start      # no Windows: py scripts/engine.py start
 ```
 
 Abra http://localhost:8080, escolha o nicho e a cidade e clique em **Buscar leads**. Precisa de Python 3.9+
-e do Google Chrome instalado.
+e do Google Chrome instalado. Com um agente (Claude Code, Codex, Cursor), basta abrir a pasta e pedir
+"instala e inicia o google-maps-leads-br": as instruções dele estão em português e cobrem a instalação.
 
 ## O que tem de novo
 
@@ -92,7 +93,18 @@ py scripts/scrape.py "imobiliárias em Recife" --city "Recife, PE" --radar --rev
 | `--porte MEI,ME,EPP`, `--ativa` | porte e situação na Receita (ligam o `--cnpj`) |
 
 Todas as opções do kit original continuam valendo (`--grid`, `--deep-scan`, `--tech`, `--exclude`...).
-Veja o [README](README.md).
+Veja o [README](README.md) e o [SETUP.md](SETUP.md).
+
+### Instruções do agente em português
+`CLAUDE.md`, `AGENTS.md`, a skill (`.claude/skills/google-maps-scraper/SKILL.md`), os comandos, o README e o
+SETUP estão em português, com as opções da Liga, o padrão pt/br e uma seção "Primeira vez neste
+computador" que leva o agente a conferir e instalar Python e Chrome (com autorização) e iniciar o motor.
+Comando novo: `/prospectar <nicho> em <cidade, UF>`, que roda com o radar ligado. Os originais em inglês
+estão em `docs/README-kit-original.md` e `docs/SETUP-kit-original.md`.
+
+### Atualizações pela Liga
+`bash scripts/update.sh` puxa deste repositório (branch `main`), e o aviso de versão nova do
+`py scripts/engine.py status` lê as releases daqui.
 
 ## Uso responsável
 
@@ -105,8 +117,11 @@ Veja o [README](README.md).
 ## Arquivos que mudaram
 
 Novos: `engine/brasil.py`, `engine/test_brasil.py`, `engine/painel.html`, `engine/presets/nichos-br.json`,
-este `LIGA.md`. Alterados: `engine/jobs.py`, `engine/serve.py`, `scripts/scrape.py` e os testes
-`engine/test_engine.py` e `scripts/test_scrape.py`. Cada arquivo alterado diz no topo o que mudou e quando.
+`.claude/commands/prospectar.md`, este `LIGA.md`. Alterados: `engine/jobs.py`, `engine/serve.py`,
+`scripts/scrape.py`, `scripts/engine.py` (aviso de versão), `scripts/update.sh`, os testes
+`engine/test_engine.py`, `scripts/test_scrape.py` e `scripts/test_update.sh`. Cada arquivo de código
+alterado diz no topo o que mudou e quando. Traduzidos e adaptados: `README.md`, `SETUP.md`, `CLAUDE.md`,
+`AGENTS.md`, a skill e os comandos em `.claude/commands/`.
 
 Testes offline: `py engine/test_brasil.py`, `py engine/test_engine.py`, `py scripts/test_scrape.py`.
 

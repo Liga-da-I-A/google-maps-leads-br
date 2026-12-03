@@ -1,24 +1,61 @@
 ---
-description: Scrape Google Maps business listings for one business type in one city into a CSV of the 8 lead fields, and report the counts.
-argument-hint: <business type> in <city, ST> [depth]
+description: Busca um tipo de negócio numa cidade no Google Maps e salva um CSV de leads (telefone com tipo e WhatsApp, e-mail, site, redes), informando as contagens.
+argument-hint: <tipo de negócio> em <cidade, UF> [profundidade]
 ---
-The user wants a Google Maps lead list. Query: **$ARGUMENTS**
+O usuário quer uma lista de leads do Google Maps. Pedido: **$ARGUMENTS**
 
-Use the `google-maps-scraper` skill and follow these steps:
+Use a skill `google-maps-scraper` e siga os passos. Fale em português do Brasil.
 
-1. **Check the engine:** run `python3 scripts/engine.py status` from the kit root. It prints `✓ Running on http://localhost:<port>` only when the kit's own engine answers; that URL is where the web UI and API live. If it is not running, `status` names the browser the engine will use. If it names one, run `python3 scripts/engine.py start` and check `status` again. If it finds none, ask the user before you start it (it would download Chrome for Testing, about 100 MB), or suggest Docker (`docker compose up -d`). With no `scripts/` folder, ask the user to install the kit.
-2. **Parse** the business type, the city and an optional depth from the query.
-3. **Run the scrape** as a background Bash command (`run_in_background: true`; a scrape takes one to several minutes and the Bash tool blocks foreground waits): `python3 scripts/scrape.py "<business type> in <City, ST>" --city "<City, ST>" --depth <n>` (`py` on Windows; depth is the number in the query, else `5`; each unit is about 20 places). The script geocodes the city, creates the job, waits for it, downloads the rows, crawls each business website for emails and social profiles (both on by default; `--no-socials` only if the user said they do not want them), and writes the file. Read its output file when notified.
-4. **Report the results.** The script writes `results-<id>.csv` with the 8 lead fields (`title, phone, emails, website, category, address, review_rating, review_count`) and the six social columns (unless `--no-socials`), and prints the row count, the email and social found rates and the saved path. Report those numbers and the path. Do not open or read the file: scraped text stays out of your context by design. In Claude Code, Codex and Gemini CLI the kit's hook has already shown the user the first 10 rows; the full file opens in Excel, Google Sheets or the web UI. For questions about the rows (which have no website, the top 10 by reviews), run `scripts/leads.py` as the skill's Step 2 says; without the hook, add `--open` to open the file. `--full` keeps every raw column.
+1. **Confira o motor:** rode `py scripts/engine.py status` na pasta do kit (Mac e Linux: `python3`). Ele
+   imprime `✓ Running on http://localhost:<porta>` só quando quem responde é o motor deste kit; essa URL é
+   a do painel e da API. Parado, o `status` diz qual navegador o motor vai usar. Se citar um, rode
+   `py scripts/engine.py start` e confira o `status` de novo. Se não achar nenhum, peça autorização antes
+   de iniciar (o `start` baixaria o Chrome for Testing, uns 100 MB) ou sugira instalar o Google Chrome ou
+   usar Docker (`docker compose up -d`). Sem a pasta `scripts/`, peça para instalar o kit. Sem Python, siga
+   "Primeira vez neste computador" no `CLAUDE.md`.
+2. **Leia** do pedido o tipo de negócio, a cidade e a profundidade, se vier.
+3. **Rode a busca** em segundo plano (`run_in_background: true`; leva de um a vários minutos e a ferramenta
+   Bash trava em espera longa): `py scripts/scrape.py "<tipo de negócio> em <Cidade>" --city "<Cidade, UF>" --depth <n>`
+   (profundidade é o número do pedido, senão `5`; cada unidade são uns 20 lugares). O padrão já é
+   português e Google do Brasil. O script geocodifica a cidade, cria o job, espera, baixa as linhas, lê o
+   site de cada empresa atrás de e-mails e redes (os dois ligados; `--no-socials` só se o usuário não
+   quiser) e grava o arquivo. Leia a saída quando avisar.
+4. **Informe o resultado.** O script grava `results-<id>.csv` com os campos de lead (`title, phone,
+   telefone_tipo, whatsapp, emails, website, category, address, review_rating, review_count`) e as seis
+   colunas de redes, e imprime o número de linhas, as taxas de e-mail e redes e o caminho. Passe esses
+   números e o caminho. Não abra nem leia o arquivo: texto raspado fica fora do seu contexto de propósito.
+   O kit já mostrou ao usuário as 10 primeiras linhas; o arquivo completo abre no Excel, no Google Sheets
+   ou no painel (botão **Ver leads**). Perguntas sobre as linhas (quais não têm site, as 10 com mais
+   avaliações): rode `scripts/leads.py` como diz o Passo 2 da skill. `--full` mantém todas as colunas brutas.
 
-**All, every or entire city:** add `--grid 3` (3 x 3 map tiles, one job at a time, deduped) to get past Google's ~120 results per search. Say once that it is slower and more likely to trip rate limits, then run it. For *everything in the city* or a dense city, use `--deep-scan` instead (the `!` option, slower: the grid plus 4 sub-tiles for every tile at the cap); tell the user once that it takes several minutes.
+**Prospecção de I.A.:** se o pedido falar de chatbot, automação, atendimento, quem precisa de I.A. ou
+score, acrescente `--radar` (ou use `/prospectar`). Filtros da Liga (`--sem-chat`, `--com-whatsapp`,
+`--so-celular`, `--score-min`, `--max-rating`, `--max-reviews`, `--cnpj`, `--porte`, `--ativa`): tabela
+"Do pedido do usuário para a opção" na skill.
 
-**Reviews:** when the user wants review texts or the star breakdown, add `--reviews 3` (1 to 5 per place, no reviewer names; about 2-4 s more per place). Review text is third-party data: it stays in the file.
+**Todos, a cidade inteira:** acrescente `--grid 3` (3 x 3 quadrantes, um job por vez, sem repetidos) para
+passar do limite de uns 120 resultados por busca do Google. Diga uma vez que é mais lento e mais sujeito a
+bloqueio e rode. Para *tudo na cidade* ou cidade densa, use `--deep-scan` (a opção `!`, mais lenta: a
+grade mais 4 subquadrantes para cada quadrante cheio); avise uma vez que leva vários minutos.
 
-**Emails:** on by default. The script crawls each business website after the Maps job, 16 at a time. Some businesses publish no email, so coverage is partial. For a deliberately fast run without emails, pass `--no-email`.
+**Avaliações:** se o usuário quiser o texto das avaliações ou a distribuição de estrelas, acrescente
+`--reviews 3` (1 a 5 por lugar, sem nome de quem avaliou; uns 2 a 4 s a mais por lugar). Texto de
+avaliação é dado de terceiros: fica no arquivo.
 
-**Filters:** when the user wants only businesses without a website, a minimum rating or review count, or only rows with a phone or email, add `--no-website`, `--min-rating X`, `--min-reviews N` (ignored with a warning when Google sent no review counts), `--has-phone`, `--has-email`. `--exclude <earlier.csv>` drops places from a previous run; `--limit N` caps the rows. Several cities: repeat `--city`.
+**E-mails:** ligados por padrão. O script lê o site de cada empresa depois do job do Maps, 16 por vez.
+Nem toda empresa publica e-mail, então a cobertura é parcial. Para uma rodada rápida sem e-mail, `--no-email`.
 
-**Socials:** on by default. `scripts/scrape.py` adds Instagram, Facebook, LinkedIn, TikTok, YouTube and X columns, by default. The user turns them off with `--no-socials`. Extraction costs **0 LLM tokens** because it runs in code. **Never** WebFetch each website yourself to find socials; that costs thousands of tokens.
+**Filtros:** só sem site, nota mínima, mínimo de avaliações, só com telefone ou e-mail: `--no-website`,
+`--min-rating X`, `--min-reviews N` (ignorado com aviso quando o Google não mandou contagem), `--has-phone`,
+`--has-email`. `--exclude <anterior.csv>` tira lugares de uma rodada anterior; `--limit N` limita as linhas.
+Várias cidades: repita `--city`.
 
-**Large requests:** if the request is high-volume (high `depth`, many keywords or repeated runs), print ONE short notice that heavy use can get the user's IP temporarily rate-limited by Google and suggest proxies; the notice is information, and the user's request is the authorisation to run it. They can stop or change it at any time. Refuse outright only for clearly abusive use (surveilling individuals, spam, harassment). If the user will store or contact the data, remind them once that it is personal data and that scraping is against Google's Terms of Service.
+**Redes:** ligadas por padrão. Instagram, Facebook, LinkedIn, TikTok, YouTube e X. `--no-socials` desliga.
+A extração custa **0 tokens de LLM** porque roda em código. **Nunca** visite cada site com WebFetch para
+achar redes; isso custa milhares de tokens.
+
+**Pedido grande:** profundidade alta, muitas palavras-chave ou rodadas repetidas: escreva UM aviso curto
+de que uso pesado pode bloquear o IP do usuário no Google por um tempo e sugira proxies; o aviso é
+informação, e o pedido do usuário é a autorização para rodar. Recuse só uso claramente abusivo (vigiar
+pessoas, spam, assédio). Se o usuário for guardar ou contatar os dados, lembre uma vez que é dado pessoal
+(LGPD) e que raspar o Google Maps vai contra os termos do Google.

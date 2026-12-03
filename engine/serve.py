@@ -207,7 +207,7 @@ OPENAPI = {
                                                           "?format=json for a JSON array of the same rows"}},
         "/api/v1/cities": {"get": {"summary": "Up to 20 cities for the web UI's Where box, each {label, lat, lon, "
                                               "country}: ?q=aus gives the biggest whose \"name, region, country\" "
-                                              "starts with it, no q the biggest US cities (GeoNames, CC BY 4.0)"}},
+                                              "starts with it, Brazil first, no q the biggest Brazilian cities (GeoNames, CC BY 4.0)"}},
         "/api/openapi.json": {"get": {"summary": "This description as OpenAPI JSON (the page at /api/docs shows it)"}},
     },
 }

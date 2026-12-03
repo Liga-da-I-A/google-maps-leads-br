@@ -1,5 +1,5 @@
 {
-  "$comment": "Pre-approves the kit's own local commands, exactly as the docs run them, so routine steps need no repeated prompt: the kit's scripts (engine start/stop/status/restart/jobs/delete, scrape.py, scrape.sh, the offline tests) and docker compose in this folder in the exact forms the docs use. Everything else, curl included, asks the user as usual. The PostToolUse hook shows the user the first rows of each file scrape.py saves, as a notice Claude Code does not send to the model (scripts/preview_hook.py; the same hook is in .codex/hooks.json, .gemini/settings.json and the skill's frontmatter).",
+  "$comment": "Libera os comandos locais do próprio kit, exatamente como a documentação roda, para os passos de rotina não pedirem permissão toda vez: os scripts do kit (engine start/stop/status/restart/jobs/delete, scrape.py, scrape.sh, leads.py, os testes offline) e o docker compose desta pasta nas formas exatas que a documentação usa. Todo o resto, curl incluído, pede permissão ao usuário. O hook PostToolUse mostra ao usuário as primeiras linhas de cada arquivo que o scrape.py salva, num aviso que o Claude Code não manda ao modelo (scripts/preview_hook.py; o mesmo hook está em .codex/hooks.json e .gemini/settings.json). Modificado em 2026-12-03 (Liga da I.A): comentário em português e testes com py.",
   "permissions": {
     "allow": [
       "Bash(docker compose up -d)",
@@ -41,7 +41,12 @@
       "Bash(py scripts/scrape.py:*)",
       "Bash(python3 scripts/leads.py:*)",
       "Bash(python scripts/leads.py:*)",
-      "Bash(py scripts/leads.py:*)"
+      "Bash(py scripts/leads.py:*)",
+      "Bash(py scripts/test_scrape.py)",
+      "Bash(py engine/test_engine.py)",
+      "Bash(py engine/test_brasil.py)",
+      "Bash(python3 engine/test_brasil.py)",
+      "Bash(py engine/test_cdp.py)"
     ],
     "deny": []
   },
